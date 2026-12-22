@@ -5,6 +5,7 @@ import numpy as np
 import joblib
 import time
 import os
+import gc
 import requests
 import pandas as pd
 from datetime import datetime
@@ -853,8 +854,8 @@ def process_video_live(video_file, image_placeholder, metric_placeholder, lane_i
     else:
         frame_stride = 1
 
-    max_width = 768
-    ui_update_every = 2  # Update Streamlit UI every N processed frames
+    max_width = 560
+    ui_update_every = 4  # Fewer WebSocket frames = much lower Streamlit Cloud load
     frame_id = 0
     processed_count = 0
 
@@ -914,7 +915,7 @@ def process_video_live(video_file, image_placeholder, metric_placeholder, lane_i
                 classes=list(counted_class_ids),
                 conf=0.15,
                 iou=0.60,
-                imgsz=480,
+                imgsz=384,
                 verbose=False
             )[0]
 
@@ -1147,8 +1148,12 @@ def process_video_live(video_file, image_placeholder, metric_placeholder, lane_i
                             cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), (255, 200, 0), 2)
                             cv2.putText(annotated_frame, f"{label} #{track_id}", (x1, max(15, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (255, 200, 0), 2)
 
-                annotated_frame_rgb = cv2.cvtColor(annotated_frame, cv2.COLOR_BGR2RGB)
-                image_placeholder.image(annotated_frame_rgb, channels="RGB", width="stretch")
+                ok, jpg = cv2.imencode(".jpg", annotated_frame, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+                if ok:
+                    image_placeholder.image(jpg.tobytes(), width="stretch")
+                else:
+                    annotated_frame_rgb = cv2.cvtColor(annotated_frame, cv2.COLOR_BGR2RGB)
+                    image_placeholder.image(annotated_frame_rgb, channels="RGB", width="stretch")
 
                 render_metric_card(metric_placeholder, lane_id, len(counted_ids), class_breakdown, dir_label, dir_color, filter_subtitle)
 
@@ -1157,6 +1162,10 @@ def process_video_live(video_file, image_placeholder, metric_placeholder, lane_i
 
     finally:
         cap.release()
+        track_history.clear()
+        recently_counted.clear()
+        recent_cx.clear()
+        gc.collect()
         if os.path.exists(temp_file_path):
             try:
                 os.remove(temp_file_path)
@@ -1187,9 +1196,9 @@ with st.sidebar:
     frame_skip_val = st.slider(
         "Detection Speed (Frame Skip)",
         min_value=1,
-        max_value=4,
-        value=2,
-        help="1 = Highest accuracy (slower). 2 = Balanced (recommended). 3–4 = Fastest."
+        max_value=5,
+        value=3,
+        help="1–2 = Higher accuracy (heavier). 3 = Best for Streamlit Cloud (default). 4–5 = Fastest / lightest."
     )
     sim_speed = st.select_slider(
         "Signal Simulation Speed",
