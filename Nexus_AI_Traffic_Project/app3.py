@@ -384,14 +384,24 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ---------------- LOAD MODELS ----------------
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+YOLO_PATH = os.path.join(BASE_DIR, "yolov8n.pt")
+TRACKER_PATH = os.path.join(BASE_DIR, "custom_tracker.yaml")
+
 @st.cache_resource
 def load_models():
-    yolo_model = YOLO("yolov8n.pt")
-    model_path = "signal_model.pkl" if os.path.exists("signal_model.pkl") else os.path.join("models", "signal_model.pkl")
+    yolo_model = YOLO(YOLO_PATH if os.path.exists(YOLO_PATH) else "yolov8n.pt")
+    candidates = [
+        os.path.join(BASE_DIR, "signal_model.pkl"),
+        os.path.join(BASE_DIR, "models", "signal_model.pkl"),
+        "signal_model.pkl",
+        os.path.join("models", "signal_model.pkl"),
+    ]
+    model_path = next((p for p in candidates if os.path.exists(p)), candidates[0])
     try:
         signal_model = joblib.load(model_path)
-    except:
-        signal_model = None 
+    except Exception:
+        signal_model = None
     return yolo_model, signal_model
 
 yolo_model, signal_model = load_models()
@@ -900,7 +910,7 @@ def process_video_live(video_file, image_placeholder, metric_placeholder, lane_i
             results = yolo_model.track(
                 frame,
                 persist=True,
-                tracker="custom_tracker.yaml",
+                tracker=TRACKER_PATH if os.path.exists(TRACKER_PATH) else "custom_tracker.yaml",
                 classes=list(counted_class_ids),
                 conf=0.15,
                 iou=0.60,
